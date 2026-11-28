@@ -49,7 +49,7 @@ canvas{width:100%;height:300px;display:block}
  <input id="sym" value="BULLAUSDT" aria-label="Symbol" spellcheck="false">
  <button id="go">Connect</button>
  <span><i class="dot" id="dot"></i><span id="st" class="mini">Offline</span></span>
- <span class="mini n" id="fd"></span>
+ <span class="mini n" id="dg"></span><span class="mini n" id="fd"></span>
  <span class="px n" id="px">–</span>
 </header>
 <main>
@@ -74,7 +74,7 @@ canvas{width:100%;height:300px;display:block}
 <p class="note">Educational tool, not financial advice. Signals are rule-based scores from public Binance data. Test on paper first, and always use a Stop Loss. Fees and slippage reduce real results.</p>
 <script>
 const $=id=>document.getElementById(id);
-let S,ws=[],sym,actx,G=0;
+let S,ws=[],sym,actx,G=0,D={};
 const fx=p=>p<0.1?p.toFixed(6):p<10?p.toFixed(4):p.toFixed(2);
 const km=n=>{const a=Math.abs(n);return(n<0?'-':'')+(a>=1e6?(a/1e6).toFixed(2)+'M':a>=1e3?(a/1e3).toFixed(1)+'K':a.toFixed(0))};
 const hm=t=>new Date(t).toLocaleTimeString([], {hour12:false});
@@ -84,14 +84,15 @@ function reset(){S={c:[],tr:[],bids:[],asks:[],price:0,mark:0,fund:0,oi:[],liq:[
 function setSt(t,on){$('st').textContent=t;$('dot').className='dot'+(on?' on':'')}
 
 async function hist(){
- const r=await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=1m&limit=120`);
+ const r=await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=1m&limit=120`,{signal:AbortSignal.timeout(7000)});
  const a=await r.json();if(!Array.isArray(a))throw 0;
- S.c=a.map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[7],b:+k[10],s:+k[7]-+k[10]}));
+ const h=a.map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[7],b:+k[10],s:+k[7]-+k[10]}));
+ S.c=h.concat(S.c.filter(k=>k.t>h.at(-1).t));
  S.price=S.c.at(-1).c;
 }
 async function oi(){
  if(!sym)return;
- try{const j=await(await fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`)).json();
+ try{const j=await(await fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`,{signal:AbortSignal.timeout(7000)})).json();
  S.oi.push({t:Date.now(),v:+j.openInterest*S.price});if(S.oi.length>40)S.oi.shift()}catch{}
 }
 function onTrade(d){
@@ -111,7 +112,7 @@ function onLiq(o){
 }
 
 function analyze(){
- const c=S.c;if(c.length<25||!S.price)return null;
+ const c=S.c;if(c.length<8||!S.price)return null;
  const now=Date.now(),P=S.price;
  const e9=ema(c.slice(-40).map(x=>x.c),9),e21=ema(c.slice(-60).map(x=>x.c),21);
  const w=c.slice(-30),vw=sum(w,x=>x.c*x.v)/(sum(w,x=>x.v)||1);
@@ -191,6 +192,7 @@ function render(){
   $('mt').innerHTML=cm('Delta 30s',km(a.d30),a.d30>=0?'long':'short')+cm('CVD 5m',km(a.d5),a.d5>=0?'long':'short')+cm('Book imbalance',(a.imb*100).toFixed(0)+'%',a.imb>=0?'long':'short')+cm('Volume spike','×'+a.spike.toFixed(1))+cm('Spread',a.spr.toFixed(1)+' bps')+cm('ATR 1m',fx(a.atr));
   draw(a);
  }
+ if(!a)$('lv').innerHTML='<div style="grid-column:1/-1;border:0;padding:0" class="mini">Collecting data. A signal appears after about 8 candles (history or live).</div>';
  $('bd').innerHTML=book(S.bids,'#2fd08a');$('ak').innerHTML=book(S.asks,'#ff5370');
  const tl=(arr,f)=>arr.length?arr.map(f).join(''):'<span class="mini">None yet</span>';
  $('big').innerHTML=tl(S.big,x=>`<div class="t"><span class="mini">${hm(x.t)}</span><span class="${x.sell?'short':'long'}">${x.sell?'Sell':'Buy'} ${km(x.n)}</span><span>${fx(x.p)}</span></div>`);
@@ -198,25 +200,28 @@ function render(){
  $('log').innerHTML=tl(S.log,x=>`<div class="t"><span class="mini">${hm(x.t)}</span><span class="${x.dir==='LONG'?'long':'short'}">${x.dir} ${fx(x.p)}</span><span class="${x.res==='TP1 hit'?'long':x.res==='SL hit'?'short':'mini'}">${x.res}</span></div>`);
 }
 
-async function start(){
+function dg(){$('dg').textContent=`REST ${D.rest} · Book ${D.pub} · Trades ${D.mkt}`;
+ if(D.pub==='ok'||D.mkt==='ok')setSt('Live '+sym,1);
+ else if(D.pub==='failed'&&D.mkt==='failed')setSt('Cannot reach Binance (network blocked? try VPN)',0);
+ else setSt('Connecting',0)}
+function start(){
  sym=$('sym').value.trim().toUpperCase()||'BULLAUSDT';
  const gen=++G;
  ws.forEach(w=>{w.onclose=null;w.close()});ws=[];
- reset();setSt('Loading',0);
- try{await hist()}catch{setSt('Symbol not found or Binance blocked',0);return}
- if(gen!==G)return;
+ reset();D={rest:'wait',pub:'wait',mkt:'wait'};dg();
+ hist().then(()=>{if(gen===G){D.rest='ok';dg()}}).catch(()=>{if(gen===G){D.rest='failed';dg()}});
  const s=sym.toLowerCase(),B='wss://fstream.binance.com';
- const open=(path,streams)=>{
+ const open=(path,key,streams)=>{
   const w=new WebSocket(`${B}/${path}/stream?streams=${streams}`);
-  w.onopen=()=>setSt('Live '+sym,1);
+  w.onopen=()=>{if(gen===G){D[key]='ok';dg()}};
   w.onmessage=e=>{const d=JSON.parse(e.data).data;
    if(d.e==='aggTrade')onTrade(d);
    else if(d.e==='depthUpdate'){S.bids=d.b.map(x=>[+x[0],+x[1]]);S.asks=d.a.map(x=>[+x[0],+x[1]])}
    else if(d.e==='forceOrder')onLiq(d.o);
    else if(d.e==='markPriceUpdate'){S.mark=+d.p;S.fund=+d.r}};
-  w.onclose=()=>{if(gen!==G)return;setSt('Reconnecting',0);setTimeout(()=>{if(gen===G)start()},2000)};
+  w.onclose=()=>{if(gen!==G)return;D[key]='failed';dg();setTimeout(()=>{if(gen===G)start()},4000)};
   return w};
- ws=[open('public',`${s}@depth20@100ms`),open('market',`${s}@aggTrade/${s}@forceOrder/${s}@markPrice@1s`)];
+ ws=[open('public','pub',`${s}@depth20@100ms`),open('market','mkt',`${s}@aggTrade/${s}@forceOrder/${s}@markPrice@1s`)];
  oi();
 }
 reset();
