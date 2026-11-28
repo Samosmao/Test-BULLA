@@ -5,7 +5,7 @@ module.exports = async (req, res) => {
   const path = {
     oi: `openInterest?symbol=${symbol}`,
     price: `ticker/price?symbol=${symbol}`
-  }[kind] || `klines?symbol=${symbol}&interval=1m&limit=120`;
+  }[kind] || `klines?symbol=${symbol}&interval=1m&limit=300`;
   try {
     const r = await fetch(`https://fapi.binance.com/fapi/v1/${path}`, { signal: AbortSignal.timeout(6000) });
     const body = await r.text();
