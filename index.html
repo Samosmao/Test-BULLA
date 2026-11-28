@@ -83,17 +83,22 @@ const ema=(a,n)=>{const k=2/(n+1);let e=a[0];for(const x of a)e=x*k+e*(1-k);retu
 function reset(){S={c:[],tr:[],bids:[],asks:[],price:0,mark:0,fund:0,oi:[],liq:[],big:[],sig:'WAIT',sigT:0,log:[],entry:null,a:null}}
 function setSt(t,on){$('st').textContent=t;$('dot').className='dot'+(on?' on':'')}
 
+async function rest(kind){
+ const direct=kind==='oi'?`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`:`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=1m&limit=120`;
+ for(const u of[`/api/rest?kind=${kind}&symbol=${sym}`,direct]){
+  try{const r=await fetch(u,{signal:AbortSignal.timeout(8000)});if(r.ok)return await r.json()}catch{}
+ }
+ throw 0;
+}
 async function hist(){
- const r=await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=1m&limit=120`,{signal:AbortSignal.timeout(7000)});
- const a=await r.json();if(!Array.isArray(a))throw 0;
+ const a=await rest('klines');if(!Array.isArray(a))throw 0;
  const h=a.map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[7],b:+k[10],s:+k[7]-+k[10]}));
  S.c=h.concat(S.c.filter(k=>k.t>h.at(-1).t));
  S.price=S.c.at(-1).c;
 }
 async function oi(){
  if(!sym)return;
- try{const j=await(await fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`,{signal:AbortSignal.timeout(7000)})).json();
- S.oi.push({t:Date.now(),v:+j.openInterest*S.price});if(S.oi.length>40)S.oi.shift()}catch{}
+ try{const j=await rest('oi');S.oi.push({t:Date.now(),v:+j.openInterest*S.price});if(S.oi.length>40)S.oi.shift()}catch{}
 }
 function onTrade(d){
  const p=+d.p,n=p*+d.q,sell=d.m,m=Math.floor(d.T/6e4)*6e4,now=Date.now();
