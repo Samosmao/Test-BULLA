@@ -20,6 +20,7 @@ button{background:var(--y);color:#15120a;border:0;padding:8px 16px;border-radius
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--y);outline-offset:2px}
 .px{font-size:32px;font-weight:700;line-height:1.15}
 #chg{font-size:15px;font-weight:600}#live{font-size:12px}
+.offr{display:flex;align-items:center;gap:8px;margin:4px 0 2px;font-size:12px;flex-wrap:wrap}.offr input{width:90px;padding:5px 8px;text-transform:none}.offr .sm{margin:0}
 .stats{display:flex;gap:20px;overflow-x:auto;white-space:nowrap;padding:4px 0;scrollbar-width:none}
 .stats::-webkit-scrollbar{display:none}
 .st span{display:block;color:var(--m);font-size:11px;line-height:1.4}.st b{font-weight:600;font-size:13px}
@@ -76,8 +77,9 @@ select{background:var(--bg);color:var(--t);border:1px solid var(--b);border-radi
 }
 </style></head><body data-t="chart">
 <header class="top">
- <div class="r1"><span class="brand">Signal Bulla</span><span class="ctl"><input id="sym" value="BULLAUSDT" aria-label="Symbol" spellcheck="false" autocapitalize="characters" autocomplete="off"><button id="go">ភ្ជាប់</button></span></div>
+ <div class="r1"><span class="brand">Signal Bulla</span><span class="ctl"><input id="sym" value="XAUUSDT" aria-label="Symbol" spellcheck="false" autocapitalize="characters" autocomplete="off"><button id="go">ភ្ជាប់</button></span></div>
  <div class="r2"><span class="px n" id="px">–</span><span class="n" id="chg">–</span><span class="n" id="live"></span></div>
+ <div class="offr" id="offr"><span class="m">Offset ដើម្បីត្រូវតម្លៃ Exness</span><input id="off" inputmode="decimal" value="0" aria-label="Offset" autocomplete="off"><button class="sm" id="oa">ប្រើ</button><span class="n y" id="offm"></span></div>
  <div class="stats">
   <span class="st"><span>ខ្ពស់ 24ម៉ោង</span><b class="n" id="hi">–</b></span>
   <span class="st"><span>ទាប 24ម៉ោង</span><b class="n" id="lo">–</b></span>
@@ -130,7 +132,8 @@ const hm=t=>new Date(t).toLocaleTimeString([],{hour12:false});
 const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 const ema=(a,n)=>{const k=2/(n+1);let e=a[0];for(const x of a)e=x*k+e*(1-k);return e};
 const NM={LONG:'Buy',SHORT:'Sell',WAIT:'រង់ចាំ'},CL={LONG:'g',SHORT:'r',WAIT:'m'};
-let S,sk={},sym,G=0,D={},L={},actx,prev=0,dirc='',V={n:80,off:0},TH=22,sn=0,busy=0;
+let S,sk={},sym,G=0,D={},L={},actx,prev=0,dirc='',V={n:80,off:0},TH=22,sn=0,busy=0,OFF=0;
+const OM={};try{Object.assign(OM,JSON.parse(localStorage.getItem('offs')||'{}'))}catch{}
 function reset(){S={c:[],tr:[],bids:[],asks:[],price:0,upT:0,trT:0,fund:0,wsT:0,lastId:null,hold:0,t24:null,oi:[],liq:[],big:[],sig:'WAIT',sigT:0,log:[],entry:null}}
 
 async function rest(kind,ok){
@@ -141,7 +144,7 @@ async function rest(kind,ok){
  throw 0;
 }
 function onTrade(d,hist){
- const p=+d.p,n=p*+d.q,sell=d.m,T=+d.T,m=Math.floor(T/6e4)*6e4,now=Date.now();
+ const raw=+d.p,p=raw+OFF,n=raw*+d.q,sell=d.m,T=+d.T,m=Math.floor(T/6e4)*6e4,now=Date.now();
  if(!hist){
   S.price=p;S.upT=S.trT=now;
   let c=S.c.at(-1);
@@ -157,12 +160,12 @@ function route(d){
  const now=Date.now();
  if(d.e==='aggTrade'){S.wsT=now;S.lastId=null;onTrade(d)}
  else if(d.e==='depthUpdate'){
-  S.bids=d.b.map(x=>[+x[0],+x[1]]);S.asks=d.a.map(x=>[+x[0],+x[1]]);
+  S.bids=d.b.map(x=>[+x[0]+OFF,+x[1]]);S.asks=d.a.map(x=>[+x[0]+OFF,+x[1]]);
   if(now-S.trT>3000&&S.bids[0]&&S.asks[0]){S.price=(S.bids[0][0]+S.asks[0][0])/2;S.upT=now}
  }
- else if(d.e==='forceOrder'){const o=d.o,p=+o.ap||+o.p;S.liq.unshift({t:now,n:+o.q*p,sell:o.S==='SELL',p});S.liq.length=Math.min(S.liq.length,10)}
+ else if(d.e==='forceOrder'){const o=d.o,rp=+o.ap||+o.p,p=rp+OFF;S.liq.unshift({t:now,n:+o.q*rp,sell:o.S==='SELL',p});S.liq.length=Math.min(S.liq.length,10)}
  else if(d.e==='markPriceUpdate')S.fund=+d.r;
- else if(d.e==='24hrMiniTicker')S.t24={o:+d.o,h:+d.h,l:+d.l,q:+d.q,c:+d.c};
+ else if(d.e==='24hrMiniTicker')S.t24={o:+d.o+OFF,h:+d.h+OFF,l:+d.l+OFF,q:+d.q,c:+d.c+OFF};
 }
 function open(k,path,st,gen){
  D[k]='wait';
@@ -172,12 +175,12 @@ function open(k,path,st,gen){
  w.onclose=()=>{if(gen!==G)return;D[k]='fail';setTimeout(()=>{if(gen===G)open(k,path,st,gen)},3000)};
 }
 function start(){
- sym=$('sym').value.trim().toUpperCase()||'BULLAUSDT';
+ sym=$('sym').value.trim().toUpperCase()||'XAUUSDT';const gold=sym==='XAUUSDT';OFF=gold?(OM[sym]??-6):0;$('off').value=OFF;$('offr').style.display=gold?'':'none';
  const gen=++G;Object.values(sk).forEach(w=>{w.onclose=null;w.close()});sk={};
  reset();D={rest:'wait'};L={};
  rest('klines',Array.isArray).then(a=>{
   if(gen!==G)return;
-  const h=a.map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[7],b:+k[10],s:+k[7]-+k[10]}));
+  const h=a.map(k=>({t:k[0],o:+k[1]+OFF,h:+k[2]+OFF,l:+k[3]+OFF,c:+k[4]+OFF,v:+k[7],b:+k[10],s:+k[7]-+k[10]}));
   S.c=h.concat(S.c.filter(k=>k.t>h.at(-1).t));if(!S.price){S.price=S.c.at(-1).c;S.upT=Date.now()}D.rest='ok';
  }).catch(()=>{if(gen===G)D.rest='fail'});
  const s=sym.toLowerCase();
@@ -202,11 +205,11 @@ async function snap(){
   const first=S.lastId==null;let mx=S.lastId??0;
   for(const t of j.trades){if(first||t[0]>S.lastId){onTrade({p:t[1],q:t[2],T:t[3],m:!!t[4]},first);mx=Math.max(mx,t[0])}}
   S.lastId=mx;
-  if(first&&j.trades.length)S.price=+j.trades.at(-1)[1];
-  S.bids=j.bids.map(x=>[+x[0],+x[1]]);S.asks=j.asks.map(x=>[+x[0],+x[1]]);
+  if(first&&j.trades.length)S.price=+j.trades.at(-1)[1]+OFF;
+  S.bids=j.bids.map(x=>[+x[0]+OFF,+x[1]]);S.asks=j.asks.map(x=>[+x[0]+OFF,+x[1]]);
   if(!S.price&&S.bids[0])S.price=S.bids[0][0];
   S.upT=Date.now();
-  if(j.tk)S.t24={o:+j.tk.openPrice,h:+j.tk.highPrice,l:+j.tk.lowPrice,q:+j.tk.quoteVolume,c:+j.tk.lastPrice};
+  if(j.tk)S.t24={o:+j.tk.openPrice+OFF,h:+j.tk.highPrice+OFF,l:+j.tk.lowPrice+OFF,q:+j.tk.quoteVolume,c:+j.tk.lastPrice+OFF};
   if(j.pi)S.fund=+j.pi.lastFundingRate;
   D.poll='ok';
  }catch(e){D.poll='fail';if(e===429||e===418)S.hold=Date.now()+10000}
@@ -351,6 +354,16 @@ cv.ondblclick=()=>{V.n=80;V.off=0};
 $('zi').onclick=()=>V.n=cl(V.n*.8,15,300);$('zo').onclick=()=>V.n=cl(V.n*1.25,15,300);$('zr').onclick=()=>{V.n=80;V.off=0};
 $('sens').onchange=e=>TH=+e.target.value;
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>{document.body.dataset.t=b.dataset.t;document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('on',x===b));scrollTo(0,0)});
+const applyOff=()=>{
+ if(sym!=='XAUUSDT')return;
+ const v=parseFloat($('off').value.replace(',','.'));
+ if(!isFinite(v)){$('offm').textContent='ត្រូវការលេខ';return}
+ const raw=S.price?S.price-OFF:0;
+ if(raw&&raw+v<=0){$('offm').textContent='Offset ធំពេកសម្រាប់ symbol នេះ';$('off').value=OFF;return}
+ OM[sym]=v;try{localStorage.setItem('offs',JSON.stringify(OM))}catch{}
+ $('offm').textContent='';start();
+};
+$('oa').onclick=applyOff;$('off').onkeydown=e=>{if(e.key==='Enter')applyOff()};
 reset();
 $('go').onclick=()=>{try{actx=actx||new AudioContext()}catch{}start()};
 $('sym').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
